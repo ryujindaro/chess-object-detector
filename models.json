@@ -1,0 +1,29 @@
+[
+  {
+    "id": "pawn",
+    "title": "Pawn",
+    "file": "/models/pawn.onnx",
+    "size": 320,
+    "labels": [
+      "pawn"
+    ]
+  },
+  {
+    "id": "bishop",
+    "title": "Bishop",
+    "file": "/models/bishop.onnx",
+    "size": 320,
+    "labels": [
+      "bishop"
+    ]
+  },
+  {
+    "id": "rook",
+    "title": "Rook",
+    "file": "/models/rook.onnx",
+    "size": 320,
+    "labels": [
+      "rook"
+    ]
+  }
+]
