@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10392f"><link rel="icon" href="data:,">
+  <title>Model Information — Computer vision lab</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .models-wrap { max-width: 1100px; margin: 0 auto; }
+    .model-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 16px; margin-top: 16px;
+    }
+    .model-card {
+      background: #fff; padding: 18px 20px; border-radius: 12px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+    }
+    .model-card h2 { margin: 0 0 6px; color: #10392f; font-size: 1.2rem; }
+    .model-meta { font-size: 0.85rem; color: #64748b; margin: 0 0 12px; }
+    .pill {
+      display: inline-block; padding: 3px 9px; border-radius: 999px;
+      font-size: 0.78rem; font-weight: 600; background: #ecfdf5; color: #065f46;
+      margin: 2px 4px 2px 0;
+    }
+    .stat-row {
+      display: flex; justify-content: space-between; font-size: 0.88rem;
+      padding: 6px 0; border-bottom: 1px solid #f1f5f9;
+    }
+    .stat-row:last-child { border-bottom: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="mast" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span class="mark" aria-hidden="true">▣</span>
+        <span>Computer vision lab</span>
+      </div>
+      <nav style="display:flex; align-items:center; gap:14px; flex-wrap:wrap; font-size:0.9rem;">
+        <a href="/index.html" style="color:#d1fae5; text-decoration:none;">Detect</a>
+        <a href="/dashboard.html" style="color:#d1fae5; text-decoration:none;">Dashboard</a>
+        <a href="/history.html" style="color:#d1fae5; text-decoration:none;">History</a>
+        <a href="/models.html" style="color:#fff; text-decoration:none; font-weight:600;">Models</a>
+        <a href="/admin.html" style="color:#d1fae5; text-decoration:none;">Admin</a>
+        <button type="button" id="logoutBtn" style="padding:5px 10px; border-radius:6px; border:1px solid #d1fae5; background:transparent; color:#fff; cursor:pointer;">Logout</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="models-wrap">
+    <h1>Model Information</h1>
+    <p class="intro">Specifications, trained classes, and metadata for the active ONNX detectors.</p>
+    <p id="modelsStatus" class="small">Loading models…</p>
+    <div id="modelGrid" class="model-grid"></div>
+  </main>
+
+  <script type="module">
+    import { supabase } from "./supabase.js";
+    import { getCurrentUser, signOut } from "./db.js";
+
+    const user = await getCurrentUser();
+    if (!user) window.location.href = "/auth.html";
+
+    document.getElementById("logoutBtn")?.addEventListener("click", signOut);
+
+    const statusEl = document.getElementById("modelsStatus");
+    const gridEl = document.getElementById("modelGrid");
+
+    const { data, error } = await supabase
+      .from("models")
+      .select("*")
+      .order("title", { ascending: true });
+
+    if (error) {
+      statusEl.textContent = "Failed to load models: " + error.message;
+    } else if (!data || !data.length) {
+      statusEl.textContent = "No models found in Supabase.";
+    } else {
+      statusEl.textContent = `${data.length} registered detector(s).`;
+      gridEl.innerHTML = data.map(m => {
+        const classes = Array.isArray(m.classes)
+          ? m.classes
+          : (typeof m.classes === "string" ? m.classes.split(",").map(s => s.trim()) : []);
+        const pills = classes.map(c => `<span class="pill">${c}</span>`).join("");
+
+        return `
+          <div class="model-card">
+            <h2>${m.title || m.id}</h2>
+            <p class="model-meta">ID: <code>${m.id}</code>${m.version ? ` • v${m.version}` : ""}</p>
+            ${m.description ? `<p style="font-size:0.9rem; margin:0 0 12px;">${m.description}</p>` : ""}
+            <div style="margin-bottom:12px;">${pills || '<span class="small">No classes listed</span>'}</div>
+            <div class="stat-row"><span>Architecture</span><strong>${m.architecture || "YOLO11n (ONNX)"}</strong></div>
+            <div class="stat-row"><span>Input Size</span><strong>${m.input_size || "640 × 640"}</strong></div>
+            <div class="stat-row"><span>mAP@50</span><strong>${m.map50 != null ? (Number(m.map50) * 100).toFixed(1) + "%" : "—"}</strong></div>
+            <div class="stat-row"><span>Status</span><strong>${m.is_active === false ? "Inactive" : "Active"}</strong></div>
+          </div>
+        `;
+      }).join("");
+    }
+  </script>
+</body>
+</html>

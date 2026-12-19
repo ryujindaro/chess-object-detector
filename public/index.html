@@ -5,10 +5,26 @@
   <meta name="theme-color" content="#10392f"><link rel="icon" href="data:,">
   <title>Photo detector</title><link rel="stylesheet" href="/style.css">
   <script defer src="/vendor/ort.wasm.min.js"></script>
-  <script defer src="/detector.js"></script><script defer src="/app.js"></script>
+  <script defer src="/detector.js"></script>
+  <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <header><div class="mast"><span class="mark" aria-hidden="true">▣</span><span>Computer vision lab</span></div></header>
+<header>
+  <div class="mast" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+    <div style="display:flex; align-items:center; gap:8px;">
+      <span class="mark" aria-hidden="true">▣</span>
+      <span>Computer vision lab</span>
+    </div>
+    <nav style="display:flex; align-items:center; gap:14px; flex-wrap:wrap; font-size:0.9rem;">
+      <a href="/index.html" style="color:#fff; text-decoration:none; font-weight:600;">Detect</a>
+      <a href="/dashboard.html" style="color:#d1fae5; text-decoration:none;">Dashboard</a>
+      <a href="/history.html" style="color:#d1fae5; text-decoration:none;">History</a>
+      <a href="/models.html" style="color:#d1fae5; text-decoration:none;">Models</a>
+      <a href="/admin.html" style="color:#d1fae5; text-decoration:none;">Admin</a>
+      <button type="button" id="logoutBtn" style="padding:5px 10px; border-radius:6px; border:1px solid #d1fae5; background:transparent; color:#fff; cursor:pointer;">Logout</button>
+    </nav>
+  </div>
+</header>
   <main>
     <h1>Photo detector</h1>
     <p class="intro">Select a photo to locate objects and read their confidence scores.</p>
@@ -16,7 +32,7 @@
       <section class="tools" aria-label="Image and detector controls">
         <label for="detector">Detector</label><select id="detector" disabled></select>
         <label for="photo">Your photo</label>
-        <input type="file" id="photo" accept="image/jpeg,image/png,image/webp">
+        <input type="file" id="photo" accept="image/jpeg,image/png,image/webp" multiple>
           <div style="margin-top: 12px;">
             <button type="button" id="startCameraBtn">Use Webcam</button>
             <button type="button" id="captureBtn" style="display:none;">Capture Photo</button>
@@ -30,13 +46,41 @@
         <input type="range" id="confidence" min="5" max="95" step="5" value="25">
         <button id="detect" class="primary" disabled>Detect objects</button>
         <p class="status" id="status" role="status" aria-live="polite">Loading detectors…</p>
+        <div id="batchResults" style="display:none; margin-top:12px; font-size:0.85rem; background:#f8fafc; padding:10px; border-radius:8px;"></div>
       </section>
       <section class="viewer" aria-label="Preview and detections">
         <div class="preview" id="preview"><p id="empty">Your photo will appear here.</p><canvas id="result" hidden aria-label="Photo with detection boxes"></canvas></div>
-        <div class="results"><div class="result-heading"><h2>Detections</h2><span id="count">0 objects</span></div><ul id="list"></ul></div>
+        <div class="results"><div class="result-heading"><h2>Detections</h2><span id="count">0 objects</span></div><ul id="list"></ul>
+      <div id="resultActions" style="display:none; gap:8px; flex-wrap:wrap; margin-top:12px;">
+        <button type="button" id="downloadImgBtn">Download Image</button>
+        <button type="button" id="downloadJsonBtn">Download JSON</button>
+        <button type="button" id="feedbackBtn">Report Incorrect</button>
+      </div>
+      </div>
       </section>
     </div>
     <footer>Photos are processed in this browser.<a href="/credits.html">Photo and software credits</a></footer>
+    <div id="feedbackModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); align-items:center; justify-content:center; z-index:999;">
+  <div style="background:#fff; padding:20px; border-radius:12px; width:90%; max-width:380px;">
+    <h3 style="margin-top:0;">Report Incorrect Detection</h3>
+    <label for="fbType">Issue Type</label>
+    <select id="fbType" style="width:100%; padding:8px; margin:6px 0 12px;">
+      <option value="wrong_label">Wrong Label</option>
+      <option value="missed_object">Missed Object</option>
+      <option value="false_positive">False Positive</option>
+      <option value="bad_box">Inaccurate Bounding Box</option>
+    </select>
+    <label for="fbExpected">Expected Label (optional)</label>
+    <input type="text" id="fbExpected" placeholder="e.g. bishop" style="width:100%; padding:8px; margin:6px 0 12px; box-sizing:border-box;">
+    <label for="fbNotes">Notes (optional)</label>
+    <textarea id="fbNotes" rows="3" placeholder="What went wrong?" style="width:100%; padding:8px; margin:6px 0 12px; box-sizing:border-box;"></textarea>
+    <div style="display:flex; gap:8px; justify-content:flex-end;">
+      <button type="button" id="fbCancelBtn">Cancel</button>
+      <button type="button" id="fbSubmitBtn" class="primary">Submit Feedback</button>
+    </div>
+    <p id="fbStatus" style="font-size:0.85rem; margin:8px 0 0;"></p>
+  </div>
+</div>
   </main>
 </body>
 </html>

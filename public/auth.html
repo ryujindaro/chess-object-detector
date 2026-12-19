@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Login — Chess Object Detector</title>
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    .auth-card {
+      max-width: 400px;
+      margin: 60px auto;
+      padding: 24px;
+      background: #ffffff;
+      border-radius: 12px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+    }
+    .auth-card input {
+      width: 100%;
+      padding: 10px;
+      margin: 6px 0 14px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      box-sizing: border-box;
+    }
+    .auth-card button {
+      width: 100%;
+      padding: 10px;
+      margin-top: 6px;
+      border: none;
+      border-radius: 8px;
+      background: #1e3a2f;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .auth-card button.secondary {
+      background: #e2e8f0;
+      color: #0f172a;
+    }
+    #authMsg {
+      margin-top: 12px;
+      font-size: 0.9rem;
+      color: #b91c1c;
+    }
+  </style>
+</head>
+<body>
+  <div class="auth-card">
+    <h2>Chess Object Detector</h2>
+    <p>Sign in or create an account to save detections and view analytics.</p>
+
+    <label for="fullName">Full Name (for Sign Up)</label>
+    <input type="text" id="fullName" placeholder="Juan Dela Cruz" />
+
+    <label for="email">Email</label>
+    <input type="email" id="email" placeholder="you@example.com" required />
+
+    <label for="password">Password</label>
+    <input type="password" id="password" placeholder="••••••••" required />
+
+    <button id="loginBtn">Log In</button>
+    <button id="signupBtn" class="secondary">Create Account</button>
+
+    <p id="authMsg"></p>
+  </div>
+
+  <script type="module">
+    import { supabase } from "./supabase.js";
+
+    const msg = document.getElementById("authMsg");
+    const emailEl = document.getElementById("email");
+    const passEl = document.getElementById("password");
+    const nameEl = document.getElementById("fullName");
+
+    // If already logged in, go straight to the detector
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session) {
+      window.location.href = "/index.html";
+    }
+
+    document.getElementById("loginBtn").addEventListener("click", async () => {
+      msg.style.color = "#0f172a";
+      msg.textContent = "Signing in...";
+      const { error } = await supabase.auth.signInWithPassword({
+        email: emailEl.value.trim(),
+        password: passEl.value,
+      });
+      if (error) {
+        msg.style.color = "#b91c1c";
+        msg.textContent = error.message;
+      } else {
+        window.location.href = "/index.html";
+      }
+    });
+
+    document.getElementById("signupBtn").addEventListener("click", async () => {
+      msg.style.color = "#0f172a";
+      msg.textContent = "Creating account...";
+      const { error } = await supabase.auth.signUp({
+        email: emailEl.value.trim(),
+        password: passEl.value,
+        options: {
+          data: { full_name: nameEl.value.trim() },
+        },
+      });
+      if (error) {
+        msg.style.color = "#b91c1c";
+        msg.textContent = error.message;
+      } else {
+        msg.style.color = "#15803d";
+        msg.textContent = "Account created! Check your email to confirm (or log in if confirmation is off).";
+      }
+    });
+  </script>
+</body>
+</html>

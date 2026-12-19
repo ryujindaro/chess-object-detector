@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10392f"><link rel="icon" href="data:,">
+  <title>Detection History — Computer vision lab</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .history-wrap { max-width: 1100px; margin: 0 auto; }
+    .filters {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: end;
+      background: #fff; padding: 14px; border-radius: 12px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.06); margin-bottom: 16px;
+    }
+    .filters .field { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 150px; }
+    .filters input, .filters select {
+      padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.9rem;
+    }
+    .table-card {
+      background: #fff; border-radius: 12px; padding: 14px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.06); overflow-x: auto;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #e2e8f0; }
+    th { background: #f8fafc; color: #10392f; font-weight: 600; white-space: nowrap; }
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 999px;
+      font-size: 0.78rem; font-weight: 600; background: #ecfdf5; color: #065f46;
+    }
+    .badge.webcam { background: #eff6ff; color: #1e40af; }
+    .badge.empty { background: #fef2f2; color: #991b1b; }
+    @media print {
+      header, .filters, .no-print { display: none !important; }
+      body { background: #fff; }
+      .table-card { box-shadow: none; padding: 0; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="mast" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span class="mark" aria-hidden="true">▣</span>
+        <span>Computer vision lab</span>
+      </div>
+      <nav style="display:flex; align-items:center; gap:14px; flex-wrap:wrap; font-size:0.9rem;">
+        <a href="/index.html" style="color:#d1fae5; text-decoration:none;">Detect</a>
+        <a href="/dashboard.html" style="color:#d1fae5; text-decoration:none;">Dashboard</a>
+        <a href="/history.html" style="color:#fff; text-decoration:none; font-weight:600;">History</a>
+        <a href="/models.html" style="color:#d1fae5; text-decoration:none;">Models</a>
+        <a href="/admin.html" style="color:#d1fae5; text-decoration:none;">Admin</a>
+        <button type="button" id="logoutBtn" style="padding:5px 10px; border-radius:6px; border:1px solid #d1fae5; background:transparent; color:#fff; cursor:pointer;">Logout</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="history-wrap">
+    <h1>Detection History</h1>
+    <p class="intro">Search, filter, and export your saved detection runs from Supabase.</p>
+
+    <div class="filters">
+      <div class="field">
+        <label for="searchInput">Search (image or object)</label>
+        <input type="text" id="searchInput" placeholder="e.g. pawn, webcam, board...">
+      </div>
+      <div class="field" style="max-width:160px;">
+        <label for="sourceFilter">Source</label>
+        <select id="sourceFilter">
+          <option value="all">All sources</option>
+          <option value="upload">Upload</option>
+          <option value="webcam">Webcam</option>
+          <option value="batch">Batch</option>
+        </select>
+      </div>
+      <div class="field" style="max-width:180px;">
+        <label for="dateFilter">From Date</label>
+        <input type="date" id="dateFilter">
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button type="button" id="exportCsvBtn">Export CSV</button>
+        <button type="button" id="printReportBtn" class="primary">Print Report</button>
+      </div>
+    </div>
+
+    <div class="table-card">
+      <p id="historyStatus" class="small" style="margin-top:0;">Loading history…</p>
+      <table>
+        <thead>
+          <tr>
+            <th>Date / Time</th>
+            <th>Image</th>
+            <th>Source</th>
+            <th>Model</th>
+            <th>Objects Found</th>
+            <th>Threshold</th>
+            <th>Inference</th>
+          </tr>
+        </thead>
+        <tbody id="historyBody"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <script type="module">
+    import { supabase } from "./supabase.js";
+    import { getCurrentUser, signOut } from "./db.js";
+
+    const user = await getCurrentUser();
+    if (!user) window.location.href = "/auth.html";
+
+    document.getElementById("logoutBtn")?.addEventListener("click", signOut);
+
+    const statusEl = document.getElementById("historyStatus");
+    const tbody = document.getElementById("historyBody");
+    const searchInput = document.getElementById("searchInput");
+    const sourceFilter = document.getElementById("sourceFilter");
+    const dateFilter = document.getElementById("dateFilter");
+
+    let allRows = [];
+
+    async function loadHistory() {
+      const { data, error } = await supabase
+        .from("detections")
+        .select("*, detection_objects(class_name, confidence)")
+        .order("created_at", { ascending: false })
+        .limit(200);
+
+      if (error) {
+        statusEl.textContent = "Failed to load history: " + error.message;
+        return;
+      }
+
+      allRows = data || [];
+      render();
+    }
+
+    function getFilteredRows() {
+      const q = searchInput.value.trim().toLowerCase();
+      const src = sourceFilter.value;
+      const fromDate = dateFilter.value;
+
+      return allRows.filter(row => {
+        if (src !== "all" && row.source_type !== src) return false;
+        if (fromDate && row.created_at.slice(0, 10) < fromDate) return false;
+        if (q) {
+          const imgMatch = (row.image_name || "").toLowerCase().includes(q);
+          const modelMatch = (row.model_id || "").toLowerCase().includes(q);
+          const objMatch = (row.detection_objects || []).some(o =>
+            (o.class_name || "").toLowerCase().includes(q)
+          );
+          if (!imgMatch && !modelMatch && !objMatch) return false;
+        }
+        return true;
+      });
+    }
+
+    function formatObjects(row) {
+      const objs = row.detection_objects || [];
+      if (!objs.length) return '<span class="badge empty">No objects</span>';
+      const counts = {};
+      for (const o of objs) counts[o.class_name] = (counts[o.class_name] || 0) + 1;
+      return Object.entries(counts)
+        .map(([k, v]) => `<span class="badge">${k}: ${v}</span>`)
+        .join(" ");
+    }
+
+    function render() {
+      const rows = getFilteredRows();
+      statusEl.textContent = `Showing ${rows.length} of ${allRows.length} saved detection(s).`;
+
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:#64748b;">No matching detections found.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = rows.map(r => `
+        <tr>
+          <td>${new Date(r.created_at).toLocaleString()}</td>
+          <td>${r.image_name || "capture.jpg"}</td>
+          <td><span class="badge ${r.source_type === "webcam" ? "webcam" : ""}">${r.source_type || "upload"}</span></td>
+          <td>${r.model_id || "All models"}</td>
+          <td>${formatObjects(r)}</td>
+          <td>${Math.round((r.confidence_threshold ?? 0.25) * 100)}%</td>
+          <td>${Number(r.inference_time_ms ?? 0).toFixed(1)} ms</td>
+        </tr>
+      `).join("");
+    }
+
+    searchInput.addEventListener("input", render);
+    sourceFilter.addEventListener("change", render);
+    dateFilter.addEventListener("change", render);
+
+    document.getElementById("exportCsvBtn").addEventListener("click", () => {
+      const rows = getFilteredRows();
+      const headers = ["Date", "Image", "Source", "Model", "Total Objects", "Classes", "Threshold", "Inference (ms)"];
+      const csvLines = [headers.join(",")];
+
+      for (const r of rows) {
+        const classes = (r.detection_objects || []).map(o => `${o.class_name} (${Math.round(o.confidence * 100)}%)`).join("; ");
+        csvLines.push([
+          `"${new Date(r.created_at).toISOString()}"`,
+          `"${(r.image_name || "").replace(/"/g, '""')}"`,
+          `"${r.source_type || ""}"`,
+          `"${r.model_id || "All"}"`,
+          r.total_objects ?? 0,
+          `"${classes.replace(/"/g, '""')}"`,
+          `${Math.round((r.confidence_threshold ?? 0.25) * 100)}%`,
+          Number(r.inference_time_ms ?? 0).toFixed(1),
+        ].join(","));
+      }
+
+      const blob = new Blob([csvLines.join("\n")], { type: "text/csv" });
+      const a = document.createElement("a");
+      a.download = `detection-report-${Date.now()}.csv`;
+      a.href = URL.createObjectURL(blob);
+      a.click();
+      URL.revokeObjectURL(a.href);
+    });
+
+    document.getElementById("printReportBtn").addEventListener("click", () => window.print());
+
+    loadHistory();
+  </script>
+</body>
+</html>

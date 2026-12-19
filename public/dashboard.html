@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10392f"><link rel="icon" href="data:,">
+  <title>Dashboard & Analytics — Computer vision lab</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <style>
+    .dash-wrap { max-width: 1100px; margin: 0 auto; }
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 14px; margin-bottom: 18px;
+    }
+    .kpi {
+      background: #fff; padding: 16px 18px; border-radius: 12px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+    }
+    .kpi .label { font-size: 0.85rem; color: #64748b; margin: 0 0 6px; }
+    .kpi .value { font-size: 1.7rem; font-weight: 700; color: #10392f; margin: 0; }
+    .chart-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 16px; margin-bottom: 18px;
+    }
+    .card {
+      background: #fff; padding: 16px 18px; border-radius: 12px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.06); overflow-x: auto;
+    }
+    .card h2 { margin-top: 0; font-size: 1.05rem; color: #10392f; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #e2e8f0; }
+    th { background: #f8fafc; color: #10392f; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="mast" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span class="mark" aria-hidden="true">▣</span>
+        <span>Computer vision lab</span>
+      </div>
+      <nav style="display:flex; align-items:center; gap:14px; flex-wrap:wrap; font-size:0.9rem;">
+        <a href="/index.html" style="color:#d1fae5; text-decoration:none;">Detect</a>
+        <a href="/dashboard.html" style="color:#fff; text-decoration:none; font-weight:600;">Dashboard</a>
+        <a href="/history.html" style="color:#d1fae5; text-decoration:none;">History</a>
+        <a href="/models.html" style="color:#d1fae5; text-decoration:none;">Models</a>
+        <a href="/admin.html" style="color:#d1fae5; text-decoration:none;">Admin</a>
+        <button type="button" id="logoutBtn" style="padding:5px 10px; border-radius:6px; border:1px solid #d1fae5; background:transparent; color:#fff; cursor:pointer;">Logout</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="dash-wrap">
+    <h1>Dashboard &amp; Analytics</h1>
+    <p class="intro">Live detection statistics and model performance from your Supabase database.</p>
+    <p id="dashStatus" class="small">Loading analytics…</p>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <p class="label">Total Scans</p>
+        <p class="value" id="kpiScans">0</p>
+      </div>
+      <div class="kpi">
+        <p class="label">Objects Detected</p>
+        <p class="value" id="kpiObjects">0</p>
+      </div>
+      <div class="kpi">
+        <p class="label">Avg Inference Time</p>
+        <p class="value" id="kpiTime">0 ms</p>
+      </div>
+      <div class="kpi">
+        <p class="label">Avg Confidence</p>
+        <p class="value" id="kpiConf">0%</p>
+      </div>
+    </div>
+
+    <div class="chart-grid">
+      <div class="card">
+        <h2>Detected Classes</h2>
+        <canvas id="classChart" height="220"></canvas>
+      </div>
+      <div class="card">
+        <h2>Detections Over Time</h2>
+        <canvas id="dailyChart" height="220"></canvas>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Model Performance</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Model</th>
+            <th>Runs</th>
+            <th>Objects Found</th>
+            <th>Avg Inference</th>
+            <th>Avg Confidence</th>
+          </tr>
+        </thead>
+        <tbody id="modelPerfBody"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <script type="module">
+    import { supabase } from "./supabase.js";
+    import { getCurrentUser, signOut } from "./db.js";
+
+    const user = await getCurrentUser();
+    if (!user) window.location.href = "/auth.html";
+
+    document.getElementById("logoutBtn")?.addEventListener("click", signOut);
+
+    const statusEl = document.getElementById("dashStatus");
+
+    async function loadDashboard() {
+      const { data: detections, error } = await supabase
+        .from("detections")
+        .select("*, detection_objects(class_name, confidence)")
+        .order("created_at", { ascending: true });
+
+      if (error) {
+        statusEl.textContent = "Error loading analytics: " + error.message;
+        return;
+      }
+
+      const rows = detections || [];
+      statusEl.textContent = `Showing analytics across ${rows.length} detection run(s).`;
+
+      // KPIs
+      let totalObjects = 0;
+      let totalTime = 0;
+      let confSum = 0;
+      let confCount = 0;
+
+      const classCounts = {};
+      const dailyCounts = {};
+      const modelStats = {};
+
+      for (const r of rows) {
+        totalTime += Number(r.inference_time_ms || 0);
+        const objs = r.detection_objects || [];
+        totalObjects += objs.length;
+
+        const day = r.created_at.slice(0, 10);
+        dailyCounts[day] = (dailyCounts[day] || 0) + 1;
+
+        const mKey = r.model_id || "All models";
+        if (!modelStats[mKey]) {
+          modelStats[mKey] = { runs: 0, objects: 0, timeSum: 0, confSum: 0, confCount: 0 };
+        }
+        modelStats[mKey].runs += 1;
+        modelStats[mKey].objects += objs.length;
+        modelStats[mKey].timeSum += Number(r.inference_time_ms || 0);
+
+        for (const o of objs) {
+          const name = o.class_name || "unknown";
+          classCounts[name] = (classCounts[name] || 0) + 1;
+          const c = Number(o.confidence || 0);
+          confSum += c;
+          confCount += 1;
+          modelStats[mKey].confSum += c;
+          modelStats[mKey].confCount += 1;
+        }
+      }
+
+      document.getElementById("kpiScans").textContent = rows.length;
+      document.getElementById("kpiObjects").textContent = totalObjects;
+      document.getElementById("kpiTime").textContent = rows.length
+        ? `${(totalTime / rows.length).toFixed(1)} ms`
+        : "0 ms";
+      document.getElementById("kpiConf").textContent = confCount
+        ? `${Math.round((confSum / confCount) * 100)}%`
+        : "0%";
+
+      // Class distribution chart
+      new Chart(document.getElementById("classChart"), {
+        type: "bar",
+        data: {
+          labels: Object.keys(classCounts),
+          datasets: [{
+            label: "Objects Detected",
+            data: Object.values(classCounts),
+            backgroundColor: ["#10392f", "#35dca1", "#ffb323", "#6cc5ff", "#e98cff"],
+            borderRadius: 6,
+          }],
+        },
+        options: {
+          responsive: true,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+        },
+      });
+
+      // Daily detections chart
+      const days = Object.keys(dailyCounts).sort();
+      new Chart(document.getElementById("dailyChart"), {
+        type: "line",
+        data: {
+          labels: days,
+          datasets: [{
+            label: "Scans per Day",
+            data: days.map(d => dailyCounts[d]),
+            borderColor: "#10392f",
+            backgroundColor: "rgba(53, 220, 161, 0.25)",
+            fill: true,
+            tension: 0.3,
+          }],
+        },
+        options: {
+          responsive: true,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+        },
+      });
+
+      // Model Performance Table
+      const perfBody = document.getElementById("modelPerfBody");
+      const mEntries = Object.entries(modelStats);
+      if (!mEntries.length) {
+        perfBody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#64748b;">No runs recorded yet.</td></tr>';
+      } else {
+        perfBody.innerHTML = mEntries.map(([name, s]) => `
+          <tr>
+            <td><strong>${name}</strong></td>
+            <td>${s.runs}</td>
+            <td>${s.objects}</td>
+            <td>${(s.timeSum / s.runs).toFixed(1)} ms</td>
+            <td>${s.confCount ? Math.round((s.confSum / s.confCount) * 100) + "%" : "—"}</td>
+          </tr>
+        `).join("");
+      }
+    }
+
+    loadDashboard();
+  </script>
+</body>
+</html>

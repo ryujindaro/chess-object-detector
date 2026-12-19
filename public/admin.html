@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10392f"><link rel="icon" href="data:,">
+  <title>Admin Panel — Computer vision lab</title>
+  <link rel="stylesheet" href="/style.css">
+  <style>
+    .admin-wrap { max-width: 1100px; margin: 0 auto; }
+    .card {
+      background: #fff; border-radius: 12px; padding: 16px 18px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.06); overflow-x: auto; margin-bottom: 18px;
+    }
+    .card h2 { margin-top: 0; font-size: 1.1rem; color: #10392f; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #e2e8f0; }
+    th { background: #f8fafc; color: #10392f; font-weight: 600; }
+    select.inline-select {
+      padding: 4px 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.85rem;
+    }
+    .warn {
+      background: #fef2f2; color: #991b1b; padding: 12px 16px; border-radius: 10px;
+      margin-bottom: 16px; font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="mast" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span class="mark" aria-hidden="true">▣</span>
+        <span>Computer vision lab</span>
+      </div>
+      <nav style="display:flex; align-items:center; gap:14px; flex-wrap:wrap; font-size:0.9rem;">
+        <a href="/index.html" style="color:#d1fae5; text-decoration:none;">Detect</a>
+        <a href="/dashboard.html" style="color:#d1fae5; text-decoration:none;">Dashboard</a>
+        <a href="/history.html" style="color:#d1fae5; text-decoration:none;">History</a>
+        <a href="/models.html" style="color:#d1fae5; text-decoration:none;">Models</a>
+        <a href="/admin.html" style="color:#fff; text-decoration:none; font-weight:600;">Admin</a>
+        <button type="button" id="logoutBtn" style="padding:5px 10px; border-radius:6px; border:1px solid #d1fae5; background:transparent; color:#fff; cursor:pointer;">Logout</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="admin-wrap">
+    <h1>Admin Panel</h1>
+    <p class="intro">Manage user roles and review reported detection feedback.</p>
+    <p id="adminStatus" class="small">Checking permissions…</p>
+
+    <div id="adminContent" style="display:none;">
+      <div class="card">
+        <h2>User Management</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Full Name</th>
+              <th>Email</th>
+              <th>Role</th>
+              <th>Joined</th>
+            </tr>
+          </thead>
+          <tbody id="usersBody"></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h2>Incorrect Detection Feedback</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Type</th>
+              <th>Expected</th>
+              <th>Notes</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="feedbackBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <script type="module">
+    import { supabase } from "./supabase.js";
+    import { getCurrentUser, signOut } from "./db.js";
+
+    const user = await getCurrentUser();
+    if (!user) window.location.href = "/auth.html";
+
+    document.getElementById("logoutBtn")?.addEventListener("click", signOut);
+
+    const statusEl = document.getElementById("adminStatus");
+    const contentEl = document.getElementById("adminContent");
+
+    async function init() {
+      const { data: me, error: meErr } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", user.id)
+        .single();
+
+      if (meErr || !me || me.role !== "admin") {
+        statusEl.className = "warn";
+        statusEl.textContent = "Admin access required. Promote your account role to 'admin' in Supabase Table Editor -> profiles.";
+        return;
+      }
+
+      statusEl.textContent = "Signed in as admin.";
+      contentEl.style.display = "block";
+      await Promise.all([loadUsers(), loadFeedback()]);
+    }
+
+    async function loadUsers() {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      const tbody = document.getElementById("usersBody");
+      if (error) {
+        tbody.innerHTML = `<tr><td colspan="4">Error: ${error.message}</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = (data || []).map(u => `
+        <tr>
+          <td>${u.full_name || "—"}</td>
+          <td>${u.email || "—"}</td>
+          <td>
+            <select class="inline-select role-select" data-id="${u.id}">
+              <option value="user" ${u.role === "user" ? "selected" : ""}>user</option>
+              <option value="admin" ${u.role === "admin" ? "selected" : ""}>admin</option>
+            </select>
+          </td>
+          <td>${u.created_at ? new Date(u.created_at).toLocaleDateString() : "—"}</td>
+        </tr>
+      `).join("");
+
+      tbody.querySelectorAll(".role-select").forEach(sel => {
+        sel.addEventListener("change", async () => {
+          const { error: upErr } = await supabase
+            .from("profiles")
+            .update({ role: sel.value })
+            .eq("id", sel.dataset.id);
+          statusEl.textContent = upErr ? "Role update failed: " + upErr.message : "User role updated.";
+        });
+      });
+    }
+
+    async function loadFeedback() {
+      const { data, error } = await supabase
+        .from("feedback")
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      const tbody = document.getElementById("feedbackBody");
+      if (error) {
+        tbody.innerHTML = `<tr><td colspan="5">Error: ${error.message}</td></tr>`;
+        return;
+      }
+
+      if (!data || !data.length) {
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#64748b;">No feedback submitted yet.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = data.map(f => `
+        <tr>
+          <td>${f.created_at ? new Date(f.created_at).toLocaleString() : "—"}</td>
+          <td>${f.feedback_type || "—"}</td>
+          <td>${f.expected_label || "—"}</td>
+          <td>${f.notes || "—"}</td>
+          <td>
+            <select class="inline-select fb-status-select" data-id="${f.id}">
+              <option value="open" ${f.status === "open" ? "selected" : ""}>open</option>
+              <option value="reviewed" ${f.status === "reviewed" ? "selected" : ""}>reviewed</option>
+              <option value="resolved" ${f.status === "resolved" ? "selected" : ""}>resolved</option>
+            </select>
+          </td>
+        </tr>
+      `).join("");
+
+      tbody.querySelectorAll(".fb-status-select").forEach(sel => {
+        sel.addEventListener("change", async () => {
+          const { error: upErr } = await supabase
+            .from("feedback")
+            .update({ status: sel.value })
+            .eq("id", sel.dataset.id);
+          statusEl.textContent = upErr ? "Status update failed: " + upErr.message : "Feedback status updated.";
+        });
+      });
+    }
+
+    init();
+  </script>
+</body>
+</html>
